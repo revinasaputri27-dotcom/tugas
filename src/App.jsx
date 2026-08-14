@@ -20,6 +20,7 @@ const statusMeta = {
   Review: { label: 'Review', color: 'text-violet-400', accent: 'border-violet-500/40' },
   Completed: { label: 'Completed', color: 'text-emerald-400', accent: 'border-emerald-500/40' }
 };
+const statusOrder = ['Queued', 'In Progress', 'Review', 'Completed'];
 
 const navItems = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -37,6 +38,15 @@ function App() {
       return initialTasks;
     }
   });
+  const [projects, setProjects] = useState(() => {
+    try {
+      const saved = localStorage.getItem('business-todo-projects');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return Array.from(new Set(initialTasks.map((t) => t.project)));
+  });
+  const [editTaskId, setEditTaskId] = useState(null);
+  const [newProjectName, setNewProjectName] = useState('');
   const [search, setSearch] = useState('');
   const [filterPriority, setFilterPriority] = useState('All');
   const [activeView, setActiveView] = useState('dashboard');
@@ -44,10 +54,17 @@ function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(() => localStorage.getItem('business-todo-auth') === 'true');
   const [loginForm, setLoginForm] = useState({ email: 'demo@company.com', password: 'demo123' });
   const [form, setForm] = useState({ title: '', project: '', assignee: '', priority: 'Medium', status: 'Queued', deadline: '', recurring: false });
+  const [projectFilter, setProjectFilter] = useState('All');
 
   useEffect(() => {
     localStorage.setItem('business-todo-tasks', JSON.stringify(tasks));
   }, [tasks]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('business-todo-projects', JSON.stringify(projects));
+    } catch {}
+  }, [projects]);
 
   const stats = useMemo(() => {
     const total = tasks.length;
@@ -63,8 +80,10 @@ function App() {
     const term = search.toLowerCase();
     const matchesSearch = [task.title, task.project, task.assignee, task.priority, task.status].join(' ').toLowerCase().includes(term);
     const matchesPriority = filterPriority === 'All' || task.priority === filterPriority;
-    return matchesSearch && matchesPriority;
-  }), [tasks, search, filterPriority]);
+    const matchesProject = projectFilter === 'All' || task.project === projectFilter;
+    return matchesSearch && matchesPriority && matchesProject;
+  }), [tasks, search, filterPriority, projectFilter]);
+
 
   const taskCounts = useMemo(() => {
     const map = { Queued: 0, 'In Progress': 0, Review: 0, Completed: 0 };
@@ -77,24 +96,44 @@ function App() {
   const addTask = (e) => {
     e.preventDefault();
     if (!form.title.trim()) return;
-    const newTask = {
-      id: Date.now(),
-      title: form.title,
-      project: form.project || 'General',
-      assignee: form.assignee || 'Unassigned',
-      priority: form.priority,
-      status: form.status,
-      deadline: form.deadline || 'No deadline',
-      recurring: form.recurring,
-      checklist: [],
-      comments: 0,
-      attachments: 0,
-      department: 'Operations',
-      progress: form.status === 'Completed' ? 100 : form.status === 'Review' ? 80 : form.status === 'In Progress' ? 55 : 20
-    };
-    setTasks([newTask, ...tasks]);
+    const projectName = newProjectName.trim() ? newProjectName.trim() : (form.project || 'General');
+    if (newProjectName.trim() && !projects.includes(projectName)) setProjects((p) => [projectName, ...p]);
+
+    if (editTaskId) {
+      setTasks((current) => current.map((t) => (t.id === editTaskId ? {
+        ...t,
+        title: form.title,
+        project: projectName,
+        assignee: form.assignee || 'Unassigned',
+        priority: form.priority,
+        status: form.status,
+        deadline: form.deadline || '',
+        recurring: form.recurring,
+        progress: form.status === 'Completed' ? 100 : form.status === 'Review' ? 80 : form.status === 'In Progress' ? 55 : 20
+      } : t)));
+      setEditTaskId(null);
+    } else {
+      const newTask = {
+        id: Date.now(),
+        title: form.title,
+        project: projectName,
+        assignee: form.assignee || 'Unassigned',
+        priority: form.priority,
+        status: form.status,
+        deadline: form.deadline || '',
+        recurring: form.recurring,
+        checklist: [],
+        comments: 0,
+        attachments: 0,
+        department: 'Operations',
+        progress: form.status === 'Completed' ? 100 : form.status === 'Review' ? 80 : form.status === 'In Progress' ? 55 : 20
+      };
+      setTasks([newTask, ...tasks]);
+    }
+
     setShowModal(false);
     setForm({ title: '', project: '', assignee: '', priority: 'Medium', status: 'Queued', deadline: '', recurring: false });
+    setNewProjectName('');
   };
 
   const moveTask = (id, status) => {
@@ -106,6 +145,16 @@ function App() {
     const index = order.indexOf(task.status);
     const nextStatus = order[(index + 1) % order.length];
     moveTask(task.id, nextStatus);
+  };
+
+  const openEdit = (task) => {
+    setForm({ title: task.title, project: task.project, assignee: task.assignee, priority: task.priority, status: task.status, deadline: task.deadline || '', recurring: task.recurring });
+    setEditTaskId(task.id);
+    setShowModal(true);
+  };
+
+  const clearDeadline = (id) => {
+    setTasks((current) => current.map((t) => (t.id === id ? { ...t, deadline: '' } : t)));
   };
 
   const handleLogin = (e) => {
@@ -271,32 +320,39 @@ function App() {
                   <div className="text-sm text-slate-400">Live workflow</div>
                 </div>
                 <div className="mt-6 grid gap-4 lg:grid-cols-4">
-                  {Object.entries(statusMeta).map(([status, meta]) => (
-                    <div key={status} onDragOver={(e) => e.preventDefault()} onDrop={() => moveTask(Number(localStorage.getItem('drag-task-id')), status)} className={`rounded-2xl border ${meta.accent} bg-slate-950/70 p-3`}>
-                      <div className="flex items-center justify-between">
-                        <h3 className={`font-medium ${meta.color}`}>{meta.label}</h3>
-                        <span className="rounded-full bg-slate-800 px-2 py-1 text-xs text-slate-400">{taskCounts[status] || 0}</span>
+                  {statusOrder.map((status) => {
+                    const meta = statusMeta[status];
+                    return (
+                      <div key={status} onDragOver={(e) => e.preventDefault()} onDrop={() => moveTask(Number(localStorage.getItem('drag-task-id')), status)} className={`rounded-2xl border ${meta.accent} bg-slate-950/70 p-3`}>
+                        <div className="flex items-center justify-between">
+                          <h3 className={`font-medium ${meta.color}`}>{meta.label}</h3>
+                          <span className="rounded-full bg-slate-800 px-2 py-1 text-xs text-slate-400">{taskCounts[status] || 0}</span>
+                        </div>
+                        <div className="mt-3 space-y-2">
+                          {filteredTasks.filter((task) => task.status === status).map((task) => (
+                            <div key={task.id} draggable onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(task.id)); localStorage.setItem('drag-task-id', String(task.id)); }} className="rounded-2xl border border-slate-800 bg-slate-900/80 p-3 text-sm">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-medium text-slate-200">{task.title}</span>
+                                <span className={`rounded-full px-2 py-1 text-[11px] ${priorityColors[task.priority]}`}>{task.priority}</span>
+                              </div>
+                              <p className="mt-2 text-xs text-slate-400">{task.project} • {task.assignee}</p>
+                              <div className="mt-2 h-1.5 rounded-full bg-slate-800">
+                                <div className="h-1.5 rounded-full bg-cyan-500" style={{ width: `${task.progress}%` }} />
+                              </div>
+                              <div className="mt-3 flex items-center justify-between">
+                                <span className="text-[11px] text-slate-500">Due {task.deadline || '—'}</span>
+                                <div className="flex items-center gap-2">
+                                  <button onClick={() => advanceStatus(task)} className="text-xs text-cyan-300">Advance</button>
+                                  <button onClick={() => openEdit(task)} className="text-xs text-slate-300">Edit</button>
+                                  <button onClick={() => clearDeadline(task.id)} className="text-xs text-rose-400">Clear deadline</button>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      <div className="mt-3 space-y-2">
-                        {filteredTasks.filter((task) => task.status === status).map((task) => (
-                          <div key={task.id} draggable onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(task.id)); localStorage.setItem('drag-task-id', String(task.id)); }} className="rounded-2xl border border-slate-800 bg-slate-900/80 p-3 text-sm">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-medium text-slate-200">{task.title}</span>
-                              <span className={`rounded-full px-2 py-1 text-[11px] ${priorityColors[task.priority]}`}>{task.priority}</span>
-                            </div>
-                            <p className="mt-2 text-xs text-slate-400">{task.project} • {task.assignee}</p>
-                            <div className="mt-2 h-1.5 rounded-full bg-slate-800">
-                              <div className="h-1.5 rounded-full bg-cyan-500" style={{ width: `${task.progress}%` }} />
-                            </div>
-                            <div className="mt-3 flex items-center justify-between">
-                              <span className="text-[11px] text-slate-500">Due {task.deadline}</span>
-                              <button onClick={() => advanceStatus(task)} className="text-xs text-cyan-300">Advance</button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             </>
@@ -317,6 +373,10 @@ function App() {
                     <option value="Medium">Medium</option>
                     <option value="High">High</option>
                     <option value="Urgent">Urgent</option>
+                  </select>
+                  <select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} className="rounded-2xl border border-slate-700 bg-slate-800 px-4 py-3">
+                    <option value="All">All projects</option>
+                    {projects.map((p) => <option key={p} value={p}>{p}</option>)}
                   </select>
                 </div>
               </div>
@@ -410,7 +470,15 @@ function App() {
             </div>
             <form onSubmit={addTask} className="mt-4 space-y-3">
               <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Task title" className="w-full rounded-2xl border border-slate-700 bg-slate-800 px-4 py-3" />
-              <input value={form.project} onChange={(e) => setForm({ ...form, project: e.target.value })} placeholder="Project" className="w-full rounded-2xl border border-slate-700 bg-slate-800 px-4 py-3" />
+              <div className="grid gap-2">
+                <select value={form.project} onChange={(e) => setForm({ ...form, project: e.target.value })} className="w-full rounded-2xl border border-slate-700 bg-slate-800 px-4 py-3">
+                  <option value="">General</option>
+                  {projects.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+                <input value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} placeholder="Or add new project (optional)" className="w-full rounded-2xl border border-slate-700 bg-slate-800 px-4 py-3" />
+              </div>
               <input value={form.assignee} onChange={(e) => setForm({ ...form, assignee: e.target.value })} placeholder="Assignee" className="w-full rounded-2xl border border-slate-700 bg-slate-800 px-4 py-3" />
               <div className="grid gap-3 md:grid-cols-2">
                 <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} className="rounded-2xl border border-slate-700 bg-slate-800 px-4 py-3">
