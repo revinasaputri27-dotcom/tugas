@@ -49,7 +49,7 @@ function App() {
   const [filterPriority, setFilterPriority] = useState('All');
   const [activeView, setActiveView] = useState('dashboard');
   const [showModal, setShowModal] = useState(false);
-  const [isLoggedIn, setIsLoggedIn] = useState(() => localStorage.getItem('business-todo-auth') === 'true');
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [loginForm, setLoginForm] = useState({ email: 'demo@company.com', password: 'demo123' });
   const [form, setForm] = useState({ title: '', project: '', team: '', priority: 'Medium', status: 'todo', deadline: '', recurring: false, todoStatus: false });
   const [projectFilter, setProjectFilter] = useState('All');
