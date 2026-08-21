@@ -170,12 +170,14 @@ function App() {
   const handleLogin = (e) => {
     e.preventDefault();
     if (loginForm.email && loginForm.password) {
+      setActiveView('dashboard');
       setIsLoggedIn(true);
       localStorage.setItem('business-todo-auth', 'true');
     }
   };
 
   const handleLogout = () => {
+    setActiveView('dashboard');
     setIsLoggedIn(false);
     localStorage.setItem('business-todo-auth', 'false');
   };
